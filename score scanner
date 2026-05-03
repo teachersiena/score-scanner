@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Computer Education - Student QR Score Scanner</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 900px; margin: 0 auto; padding: 20px; background: #f5f5f5; }
+        .header { text-align: center; margin-bottom: 20px; }
+        h1 { color: #4CAF50; font-size: 2.5em; margin: 0; }
+        .subtitle { color: #2196F3; font-size: 1.4em; font-weight: bold; margin: 0; }
+        #scanner { width: 100%; max-width: 500px; margin: 20px auto; }
+        #student-info { margin: 20px 0; padding: 20px; border: 2px solid #4CAF50; border-radius: 12px; background: white; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        input, button { padding: 12px; margin: 5px; font-size: 16px; border-radius: 6px; border: 1px solid #ddd; }
+        button { background: #4CAF50; color: white; border: none; cursor: pointer; font-weight: bold; }
+        button:hover { background: #45a049; transform: translateY(-1px); }
+        #deduct { background: #f44336; }
+        #deduct:hover { background: #da190b; }
+        #export { background: #2196F3; margin-left: 10px; }
+        #export:hover { background: #1976D2; }
+        #students-list { margin-top: 30px; background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        #leaderboard { width: 100%; border-collapse: collapse; background: #f9f9f9; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background: #4CAF50; color: white; cursor: pointer; font-weight: bold; }
+        th:hover { background: #45a049; }
+        .rank { font-weight: bold; color: #333; width: 80px; font-size: 18px; }
+        .total { font-weight: bold; color: #2196F3; font-size: 18px; }
+        #current-history { font-size: 14px; color: #666; max-height: 100px; overflow-y: auto; background: #f0f8ff; padding: 10px; border-radius: 4px; }
+        @media (max-width: 600px) { #leaderboard { font-size: 14px; } .header h1 { font-size: 2em; } }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Computer Education</h1>
+        <p class="subtitle">Teacher Siena</p>
+    </div>
+    
+    <div id="scanner" class="scanner-container"></div>
+    
+    <div id="student-info" style="display: none;">
+        <h3 id="student-name" style="margin: 0 0 10px 0; color: #4CAF50;">Student</h3>
+        <p style="font-size: 20px; margin: 10px 0;"><strong>Total Score:</strong> <span id="current-score" class="total">0</span></p>
+        <div id="current-history">Recent changes will appear here...</div>
+        <input type="number" id="score-input" placeholder="Points (e.g., 5 or -2)" style="width: 180px;">
+        <button onclick="addScore()">Add Score</button>
+        <button id="deduct" onclick="quickDeduct()">Quick -1</button>
+        <br>
+        <button onclick="clearStudent()" style="background: #FF9800; margin-top: 10px;">Scan New Student</button>
+    </div>
+    
+    <div id="students-list">
+        <h3 style="margin-top: 0;">Live Leaderboard 🏅</h3>
+        <button onclick="exportCSV()" id="export">📊 Download CSV Backup</button>
+        <p>Top students first—share with class!</p>
+        <table id="leaderboard">
+            <thead>
+                <tr>
+                    <th>Rank</th>
+                    <th>Student</th>
+                    <th>Score</th>
+                    <th>Last Updated</th>
+                </tr>
+            </thead>
+            <tbody id="list-body"></tbody>
+        </table>
+        <br>
+        <button onclick="clearAllScores()" style="background: #f44336; font-size: 14px;">🚨 Reset All Scores (Teacher)</button>
+    </div>
+
+    <script>
+        const scannerElement = document.getElementById('scanner');
+        const studentInfo = document.getElementById('student-info');
+        let students = JSON.parse(localStorage.getItem('students')) || {};
+        let currentStudent = null;
+        let scanner;
+
+        function getTimestamp() {
+            return new Date().toLocaleString('en-PH', { timeZone: 'Asia/Manila' });
+        }
+
+        function initScanner() {
+            scanner = new Html5QrcodeScanner('scanner', { fps: 10, qrbox: {width: 250, height: 250} });
+            scanner.render(onScanSuccess, onScanError);
+        }
+
+        function onScanSuccess(decodedText, decodedResult) {
+            currentStudent = decodedText.trim();
+            loadStudent(currentStudent);
+            scanner.clear();
+        }
+
+        function onScanError(err) {}
+
+        function loadStudent(id) {
+            const data = students[id] || { score: 0, history: [], lastUpdated: getTimestamp() };
+            document.getElementById('student-name').textContent = id;
+            document.getElementById('current-score').textContent = data.score;
+            const historyDiv = document.getElementById('current-history');
+            historyDiv.innerHTML = data.history.slice(-5).map(h => `${h.change} at ${h.time}`).join('<br>') || 'No changes yet.';
+            studentInfo.style.display = 'block';
+            updateList();
+        }
+
+        function addScore(change = null) {
+            if (!currentStudent) return;
+            const data = students[currentStudent] || { score: 0, history: [], lastUpdated: getTimestamp() };
+            const pts = change !== null ? change : (parseInt(document.getElementById('score-input').value) || 0);
+            data.score += pts;
+            data.history.push({ change: pts > 0 ? `+${pts}` : pts, time: getTimestamp() });
+            data.lastUpdated = getTimestamp();
+            students[currentStudent] = data;
+            saveStudents();
+            document.getElementById('score-input').value = '';
+            loadStudent(currentStudent);
+        }
+
+        function quickDeduct() {
+            addScore(-1);
+        }
+
+        function clearStudent() {
+            currentStudent = null;
+            studentInfo.style.display = 'none';
+            scanner.render(onScanSuccess, onScanError);
+        }
+
+        function saveStudents() {
+            localStorage.setItem('students', JSON.stringify(students));
+        }
+
+        function updateList() {
+            const tbody = document.getElementById('list-body');
+            tbody.innerHTML = '';
+            const sortedStudents = Object.entries(students)
+                .sort(([,a], [,b]) => b.score - a.score)
+                .map(([id, data], index) => ({ id, score: data.score, lastUpdated: data.lastUpdated, rank: index + 1 }));
+            
+            sortedStudents.forEach((student, index) => {
+                const row = tbody.insertRow();
+                const rankCell = row.insertCell(0); rankCell.textContent = `#${student.rank}`; rankCell.classList.add('rank');
+                row.insertCell(1).textContent = student.id;
+                const scoreCell = row.insertCell(2); scoreCell.textContent = student.score; scoreCell.classList.add('total');
+                row.insertCell(3).textContent = student.lastUpdated;
+                
+                if (index === 0) row.style.backgroundColor = '#FFD700';
+                else if (index === 1) row.style.backgroundColor = '#C0C0C0';
+                else if (index === 2) row.style.backgroundColor = '#CD7F32';
+            });
+        }
+
+        function exportCSV() {
+            const headers = ['Student ID', 'Total Score', 'Last Updated'];
+            const rows = headers.join(',') + '\n';
+            const csvContent = Object.entries(students).map(([id, data]) => 
+                [id, data.score, `"${data.lastUpdated}"`].join(',')
+            ).join('\n');
+            const csv = rows + csvContent;
+            downloadCSV(csv, `Computer-Education-Scores-TeacherSiena-${new Date().toISOString().split('T')[0]}.csv`);
+        }
+
+        function downloadCSV(csv, filename) {
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function clearAllScores() {
+            if (confirm('Reset ALL?')) {
+                localStorage.removeItem('students');
+                students = {};
+                updateList();
+                alert('Reset!');
+            }
+        }
+
+        initScanner();
+        updateList();
+    </script>
+</body>
+</html>
